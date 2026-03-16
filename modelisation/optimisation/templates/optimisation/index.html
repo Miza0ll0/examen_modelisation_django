@@ -1,0 +1,159 @@
+<!-- Template principal pour l'IHM d'optimisation -->
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Optimisation logistique</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 2em; background: #f7f7fa; }
+        .container { max-width: 900px; margin: auto; background: #fff; padding: 2em; border-radius: 10px; box-shadow: 0 0 10px #ccc; }
+        h1 { color: #2c3e50; }
+        .erreur { color: #c0392b; font-weight: bold; }
+        .resultat { margin-top: 2em; }
+        table { border-collapse: collapse; margin-top: 1em; width: 100%; }
+        th, td { border: 1px solid #ccc; padding: 0.5em; text-align: center; }
+        th { background: #e3e6f0; }
+        button { background: #2980b9; color: #fff; border: none; padding: 0.7em 1.5em; border-radius: 5px; font-size: 1em; cursor: pointer; }
+        button:hover { background: #1c5980; }
+        .form-section { margin-bottom: 2em; }
+        label { font-weight: bold; }
+        input[type=number] { width: 80px; padding: 0.3em; border-radius: 3px; border: 1px solid #bbb; }
+    </style>
+    {% load custom_filters %}
+</head>
+<body>
+<div class="container">
+    <h1>Optimisation d'un système logistique</h1>
+    <form method="get" style="margin-bottom:1em;">
+        <label for="scenario">Scénario :</label>
+        <select name="scenario" id="scenario" onchange="this.form.submit()">
+            {% for code, label in scenarios %}
+                <option value="{{ code }}" {% if scenario_nom == code %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <noscript><button type="submit">Changer</button></noscript>
+    </form>
+    <form method="post">
+        {% csrf_token %}
+        <div class="form-section">
+            <h2>Données d'entrée</h2>
+            <table>
+                <tr>
+                    <th>Région</th>
+                    {% for region in demandes.keys %}
+                        <th>{{ region }}</th>
+                    {% endfor %}
+                </tr>
+                <tr>
+                    <td>Demandes</td>
+                    {% for region in demandes.keys %}
+                        <td><input type="number" name="demande_{{ region }}" value="{{ demandes|get_item:region }}" min="0" required></td>
+                    {% endfor %}
+                </tr>
+                <tr>
+                    <th>Centre</th>
+                    {% for centre in capacites.keys %}
+                        <th>{{ centre }}</th>
+                    {% endfor %}
+                </tr>
+                <tr>
+                    <td>Capacité</td>
+                    {% for centre in capacites.keys %}
+                        <td><input type="number" name="capacite_{{ centre }}" value="{{ capacites|get_item:centre }}" min="0" required></td>
+                    {% endfor %}
+                </tr>
+            </table>
+            <h3>Coûts unitaires</h3>
+            <table>
+                <tr>
+                    <th>Centre \ Région</th>
+                    {% for region in demandes.keys %}
+                        <th>{{ region }}</th>
+                    {% endfor %}
+                </tr>
+                {% for centre in capacites.keys %}
+                <tr>
+                    <td>{{ centre }}</td>
+                    {% for region in demandes.keys %}
+                        <td><input type="number" name="cout_{{ centre }}_{{ region }}" value="{{ couts|get_item:centre|get_item:region }}" min="0" required></td>
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </table>
+        </div>
+        <button type="submit">Lancer l'optimisation</button>
+    </form>
+    {% if erreur %}
+        <div class="erreur">{{ erreur }}</div>
+    {% endif %}
+    {% if solution %}
+        <div class="resultat">
+            <h2>Solution optimale</h2>
+            <table>
+                <tr>
+                    <th>Région \ Centre</th>
+                    {% for centre in centres %}
+                        <th>{{ centre }}</th>
+                    {% endfor %}
+                </tr>
+                {% for region, centres_dict in solution.items %}
+                <tr>
+                    <td>{{ region }}</td>
+                    {% for centre in centres %}
+                        {% if centre in centres_satures %}
+                            <td style="background:#ffb3b3">{{ centres_dict|get_item:centre }}</td>
+                        {% else %}
+                            <td>{{ centres_dict|get_item:centre }}</td>
+                        {% endif %}
+                    {% endfor %}
+                </tr>
+                {% endfor %}
+            </table>
+            <p><strong>Coût total optimal :</strong> {{ cout_total }}</p>
+            {% if export_csv_url %}
+                <a href="{{ export_csv_url }}" class="btn" download>Télécharger CSV</a>
+            {% endif %}
+            {% if export_pdf_url %}
+                <a href="{{ export_pdf_url }}" class="btn" download>Télécharger PDF</a>
+            {% endif %}
+            {% if graphique_url %}
+                <h3>Graphique de répartition des flux</h3>
+                <img src="{{ graphique_url }}" alt="Graphique de répartition des flux" style="max-width:100%;border:1px solid #ccc;box-shadow:0 0 5px #aaa;">
+            {% endif %}
+            {% if graphique_capacites_url %}
+                <h3>Utilisation des capacités des centres</h3>
+                <img src="{{ graphique_capacites_url }}" alt="Graphique d'utilisation des capacités" style="max-width:100%;border:1px solid #ccc;box-shadow:0 0 5px #aaa;">
+            {% endif %}
+            <h3>Tableau récapitulatif des coûts</h3>
+            <table>
+                <tr>
+                    <th>Centre \ Région</th>
+                    {% for region in demandes.keys %}
+                        <th>{{ region }}</th>
+                    {% endfor %}
+                    <th>Total centre</th>
+                </tr>
+                {% for centre in capacites.keys %}
+                <tr>
+                    <td>{{ centre }}</td>
+                    {% for region in demandes.keys %}
+                        <td>{{ solution|get_item:region|get_item:centre|mul:couts|get_item:centre|get_item:region }}</td>
+                    {% endfor %}
+                    <td>{{ solution|get_centre_total:centre }}</td>
+                </tr>
+                {% endfor %}
+            </table>
+            {% if historique %}
+                <h3>Comparaison des scénarios (historique)</h3>
+                <table>
+                    <tr><th>Scénario</th><th>Coût total</th></tr>
+                    {% for sc in historique %}
+                        <tr><td>{{ sc.nom }}</td><td>{{ sc.cout_total }}</td></tr>
+                    {% endfor %}
+                </table>
+            {% endif %}
+        </div>
+    {% endif %}
+</div>
+</body>
+</html>
